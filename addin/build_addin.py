@@ -7,11 +7,16 @@ The VBA project is compiled before saving; a compile error stops the build with 
 The dialog is an empty UserForm with the code from <name>.vba next to this script; it creates its controls
 at run time.
 
+Next to the add-in the build also writes the same VBA project for work in the VBA editor: <name>.pptm (modules,
+dialog and ribbon button; File > Save As > PowerPoint Add-in makes the add-in from it) and the folder <name>-vba with
+the modules and the dialog exported by the VBA editor (.bas, .frm, .frx).
+
 Usage:  uv run <this script> [path.ppam]      (default dist/RozmistiPopisky.ppam)
 """
 import contextlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -28,6 +33,8 @@ ZDE = os.path.dirname(os.path.abspath(__file__))
 KOREN = os.path.dirname(ZDE)
 KLIC = r'Software\Microsoft\Office\16.0\PowerPoint\Security'
 PP_ADDIN = 30  # ppSaveAsOpenXMLAddin
+PP_PPTM = 25  # ppSaveAsOpenXMLPresentationMacroEnabled
+EXPORT_PRIPONY = {1: '.bas', 2: '.cls', 3: '.frm'}  # VBComponent.Type -> file written by Export (a form also writes .frx)
 OFFICE_GUID = '{2DF8D04C-5BFA-101B-BDE5-00AA0044DE52}'
 IKONY = ['ChartDataLabel', 'ChartDataLabelsGallery', 'ChartTypeXYScatterInsertGallery', 'ChartInsert', 'ChartTypeOtherInsertGallery']
 REL_UI = 'http://schemas.microsoft.com/office/2007/relationships/ui/extensibility'
@@ -191,9 +198,10 @@ def _preloz(app, projekt):
             modul.Name, radek, '; '.join(hlasky), modul.Lines(radek, 1).strip()))
 
 
-def _sestav(cil, moduly, formulare):
+def _sestav(cil, moduly, formulare, pptm, export):
     """Saves the add-in under a temporary name: an add-in with the same file name (installed from dist) loads
-    also when PowerPoint starts through COM, and PowerPoint would refuse to save a second one. main() renames it."""
+    also when PowerPoint starts through COM, and PowerPoint would refuse to save a second one. main() renames it.
+    Before that saves the compiled project as pptm and exports its components into the folder export."""
     app = win32com.client.Dispatch('PowerPoint.Application')
     ikona, chyba, pres, projekt, kontrola = None, None, None, None, None
     try:
@@ -212,6 +220,11 @@ def _sestav(cil, moduly, formulare):
         for nazev, kod in formulare:
             _novy_modul(projekt, nazev, kod, 3)
         _preloz(app, projekt)
+        pres.SaveAs(pptm, PP_PPTM)
+        for i in range(1, projekt.VBComponents.Count + 1):
+            komponenta = projekt.VBComponents(i)
+            if komponenta.Type in EXPORT_PRIPONY:
+                komponenta.Export(os.path.join(export, komponenta.Name + EXPORT_PRIPONY[komponenta.Type]))
         pres.SaveAs(cil, PP_ADDIN)
         print('VBA project references: %s' % ', '.join(r.Name for r in projekt.References))
     except Exception as e:  # references held by the exception would keep PowerPoint alive and it would write AccessVBOM back
@@ -249,17 +262,41 @@ def main(cil):
         time.sleep(0.5)
     else:
         sys.exit('PowerPoint is running: close it and run the build again (it reads the VBA access option at startup).')
-    docasny = os.path.join(os.path.dirname(cil), '_sestavuji-%d.ppam' % os.getpid())
+    zaklad = os.path.splitext(cil)[0]
+    pptm, export = zaklad + '.pptm', zaklad + '-vba'
+    docasny = os.path.join(os.path.dirname(cil), '_sestavuji-%d' % os.getpid())
+    docasny_ppam, docasny_pptm, docasny_export = docasny + '.ppam', docasny + '.pptm', docasny + '-vba'
+    shutil.rmtree(docasny_export, ignore_errors=True)
+    os.makedirs(docasny_export)
     pythoncom.CoInitialize()
-    with pristup_k_vba():  # on exit waits for PowerPoint to end and restores AccessVBOM
-        ikona = _sestav(docasny, moduly, formulare)
-    if ikona is None:
-        print('WARNING: none of the icons %s exists, the button will have no icon' % IKONY)
-    with open(os.path.join(ZDE, 'customUI14.xml'), encoding='utf-8') as f:
-        xml = f.read().replace('{IKONA}', ikona or 'ChartInsert')
-    pridej_ribbon(docasny, xml)
-    os.replace(docasny, cil)
-    print('Built: %s (button icon %s)' % (cil, ikona))
+    try:
+        with pristup_k_vba():  # on exit waits for PowerPoint to end and restores AccessVBOM
+            ikona = _sestav(docasny_ppam, moduly, formulare, docasny_pptm, docasny_export)
+        if ikona is None:
+            print('WARNING: none of the icons %s exists, the button will have no icon' % IKONY)
+        with open(os.path.join(ZDE, 'customUI14.xml'), encoding='utf-8') as f:
+            xml = f.read().replace('{IKONA}', ikona or 'ChartInsert')
+        for soubor in (docasny_ppam, docasny_pptm):
+            pridej_ribbon(soubor, xml)
+        os.replace(docasny_ppam, cil)
+        os.replace(docasny_pptm, pptm)
+        _nahrad_export(docasny_export, export)
+    finally:  # leftovers of a failed build
+        for soubor in (docasny_ppam, docasny_pptm):
+            if os.path.exists(soubor):
+                os.remove(soubor)
+        shutil.rmtree(docasny_export, ignore_errors=True)
+    print('Built: %s (button icon %s)\n       %s\n       %s' % (cil, ikona, pptm, export))
+
+
+def _nahrad_export(zdroj, cil):
+    """Moves the exported files into cil; removes only exported VBA files left there by an earlier build."""
+    os.makedirs(cil, exist_ok=True)
+    for jmeno in os.listdir(cil):
+        if jmeno.lower().endswith(('.bas', '.cls', '.frm', '.frx')):
+            os.remove(os.path.join(cil, jmeno))
+    for jmeno in os.listdir(zdroj):
+        os.replace(os.path.join(zdroj, jmeno), os.path.join(cil, jmeno))
 
 
 if __name__ == '__main__':

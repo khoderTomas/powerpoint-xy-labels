@@ -1,0 +1,3 @@
+vba/*.bas text eol=crlf
+vba/*.frm text eol=crlf
+vba/*.frx binary
