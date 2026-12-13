@@ -144,6 +144,10 @@ non-ASCII characters into `ChrW()` calls; comments must be plain ASCII.
 - A label PowerPoint does not draw returns `Left = NaN`; `Point.Left/Top` return nonsense.
 - `TextFrame2.AutoSize` reports 1 even for a label resized by hand; only assigning `AutoSize = 1` again
   resets the size.
+- Writing `TextFrame2.TextRange.Font.Size` on a "Value From Cells" label turns its `CELLRANGE` field into fixed
+  text: the label still reports "Value From Cells" but keeps the old text when the cells change. Setting
+  `DataLabel.AutoText = True` afterwards brings the field back and keeps the size, position and width (fixed in
+  0.9.1; a label whose text was typed by its author has `AutoText = False` and is left alone).
 - The text frame of a label can be empty (length 0): its font then reports 18 pt while the label is drawn with
   `DataLabel.Font`.
 - `Axis.ScaleType` fails on a date axis and `Axis.CategoryType` on a value axis.

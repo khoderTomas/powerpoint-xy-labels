@@ -791,7 +791,12 @@ Public Function ZapisGraf(shp As Shape) As Long
         Set dl = ch.SeriesCollection(gP(i).Serie).Points(gP(i).Bod).DataLabel
         Set tf = dl.Format.TextFrame2
         If gP(i).Fs <> gP(i).FsPuvodni Then
-            If PrazdnyText(dl) Then dl.Font.Size = gP(i).Fs Else tf.TextRange.Font.Size = gP(i).Fs
+            If PrazdnyText(dl) Then
+                dl.Font.Size = gP(i).Fs
+            Else
+                ZapisPismo dl, gP(i).Fs
+                Set tf = dl.Format.TextFrame2
+            End If
         End If
         If gP(i).Rezim <> "N" Then  ' "N" = not placed by the fallback: original position and size, only the font
             If gP(i).VlastniSirka Then  ' without a custom width PowerPoint would wrap a long label
@@ -1007,6 +1012,19 @@ Private Function VelikostPopisku(dl As Object) As Double
     End If
     If v >= 1 And v <= 4000 Then VelikostPopisku = v
 End Function
+
+' Font size of a label with text. Writing the size into the text turns a "value from cells" field (CELLRANGE) into
+' fixed text: the label still says "Value From Cells", but keeps the old text when the data changes (probe of
+' 13 Dec 2026). AutoText = True brings the field back and keeps the size, the position and the width; a label
+' with text typed by its author (AutoText = False) is left as it is.
+Private Sub ZapisPismo(dl As Object, ByVal velikost As Double)
+    Dim auto As Boolean
+    On Error Resume Next  ' DataLabel.AutoText: every label has it, the guard is for an odd one
+    auto = dl.AutoText
+    On Error GoTo 0
+    dl.Format.TextFrame2.TextRange.Font.Size = velikost
+    If auto Then dl.AutoText = True
+End Sub
 
 ' The text frame of a label with text can be empty (length 0, no runs); its font then reports the default 18 pt
 ' while the label is drawn with the chart font of the label, DataLabel.Font (probe of 15 Nov 2026).

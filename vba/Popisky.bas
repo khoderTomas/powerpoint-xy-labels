@@ -17,7 +17,7 @@ Private Declare PtrSafe Function MessageBoxW Lib "user32" (ByVal hWnd As LongPtr
     ByVal lpCaption As LongPtr, ByVal uType As Long) As Long
 Private Declare PtrSafe Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" (ByRef Destination As Any, ByRef Source As Any, ByVal Length As LongPtr)
 
-Private Const VERZE As String = "0.9.0"
+Private Const VERZE As String = "0.9.1"
 Private Const NAZEV_DOPLNKU As String = "RozmistiPopisky"  ' file name, TEMP folder and settings key: not translated
 Private Const TITULEK As String = "Lay out labels"
 Private Const PRIPONA As String = "-labels"
